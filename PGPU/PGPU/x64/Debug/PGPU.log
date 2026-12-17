@@ -1,0 +1,5 @@
+﻿  Compiling CUDA source file kernel.cu...
+  
+  C:\Users\IoanC\Documents\facult\MAS\PGPU>"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\bin\nvcc.exe" -gencode=arch=compute_75,code=\"sm_75,compute_75\" --use-local-env -ccbin "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\bin\HostX64\x64" -x cu   -I"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\include" -I"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.5\include"  -G   --keep-dir PGPU\x64\Debug  -maxrregcount=0     --machine 64 --compile  -g  -DWIN32 -DWIN64 -D_DEBUG -D_CONSOLE -D_MBCS -Xcompiler "/EHsc /W3 /nologo /Od /FS /Zi /RTC1 /MDd " -Xcompiler "/FdPGPU\x64\Debug\vc143.pdb" -o C:\Users\IoanC\Documents\facult\MAS\PGPU\PGPU\x64\Debug\kernel.cu.obj "C:\Users\IoanC\Documents\facult\MAS\PGPU\kernel.cu" 
+  kernel.cu
+  PGPU.vcxproj -> C:\Users\IoanC\Documents\facult\MAS\PGPU\x64\Debug\PGPU.exe
