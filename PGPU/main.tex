@@ -1,0 +1,219 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\title{\textbf{Accelerated Image Convolution Using Shared Memory}\\
+\large Parallel Programming on GPU (PGPU) --- Intermediate Report}
+\author{Cirja Ioan \and Butnaru Dan}
+\date{December 17, 2026}
+
+\begin{document}
+
+\maketitle
+
+\section*{a. Problem}
+
+\subsection*{Problem Description}
+Two-dimensional (2D) image convolution is a fundamental operation in image processing, signal processing, and computer vision. It produces a filtered output image by sliding a small weight matrix---called a \textit{filter} or \textit{kernel} of size $K \times K$ (where $K = 2R + 1$ and $R$ is the filter radius)---over every pixel $(x, y)$ of the input image. Each output pixel is computed as the weighted sum of its local neighborhood:
+\begin{equation}
+O(x, y) = \sum_{j=-R}^{R} \sum_{i=-R}^{R} I(x+i,\, y+j) \cdot F(i+R,\, j+R)
+\end{equation}
+Depending on the values of $F$, convolution implements blurring (Gaussian filter), sharpening, embossing, and edge detection (e.g., Sobel, Prewitt, Laplacian). In this project, we use a normalized \textbf{$5 \times 5$ Gaussian filter} ($R = 2$, $\sigma = 1.5$), whose 25 non-zero weights sum to $1.0$ so that pixel intensities remain in the valid $[0, 255]$ range while exercising the full filter window.
+
+\subsection*{Algorithmic Component and Complexity Analysis}
+For a single-channel image of width $W$ and height $H$ ($N = W \cdot H$ pixels) and a square filter of size $K \times K$:
+\begin{itemize}
+    \item \textbf{Time Complexity (Sequential CPU):} $O(W \cdot H \cdot K^2)$. For an $8192 \times 8192$ image ($67,108,864$ pixels) with a $5 \times 5$ filter ($25$ weights), a sequential CPU must execute approximately $1.68 \times 10^9$ multiply-accumulate (MAC) operations. At the maximum tested resolution of $20480 \times 20480$ ($419,430,400$ pixels), this grows to approximately $1.05 \times 10^{10}$ MAC operations.
+    \item \textbf{Space Complexity:} $O(W \cdot H)$ for the input and output image buffers, plus $O(K^2)$ for the filter coefficients.
+\end{itemize}
+
+\subsection*{Justification for Parallel Acceleration}
+Every output pixel $O(x, y)$ depends solely on a local window of the read-only input image $I$ and the read-only filter $F$. There are \textbf{no data dependencies} between distinct output pixels, making 2D convolution an \textit{embarrassingly parallel} problem. Because modern GPUs provide thousands of lightweight arithmetic threads optimized for high-throughput, data-parallel execution, computing output pixels concurrently on the GPU can yield substantial speedups over single-threaded CPU execution---especially as image resolution increases.
+
+\subsection*{Real-World Applications and Commercial Products}
+GPU-accelerated 2D convolution is widely integrated into commercial and open-source software, including:
+\begin{itemize}
+    \item \textbf{Adobe Photoshop \& Premiere Pro:} CUDA-accelerated Gaussian blur, sharpening, and video filter effects.
+    \item \textbf{OpenCV (\texttt{cv::cuda::createLinearFilter}):} Real-time image filtering for robotics and computer vision pipelines.
+    \item \textbf{PyTorch \& TensorFlow (via cuDNN):} Core convolutional layers in Convolutional Neural Networks (CNNs) for medical imaging, object detection, and autonomous driving.
+    \item \textbf{NVIDIA Vision Programming Interface (VPI):} Hardware-accelerated camera preprocessing on desktop and embedded platforms.
+\end{itemize}
+
+\section*{b. Method}
+
+\subsection*{b.1. The Na\"{\i}ve / Initial Approach}
+For the intermediate milestone, a \textbf{single-threaded CPU baseline} (\texttt{conv2D\_CPU}) and a \textbf{na\"{\i}ve GPU implementation} (\texttt{conv2D\_NaiveGPU}) were implemented in CUDA C++.
+
+\begin{itemize}
+    \item \textbf{Thread \& Grid Organization:} The 2D image is partitioned into a 2D grid of thread blocks, each of size $16 \times 16 = 256$ threads (\texttt{BLOCK\_SIZE = 16}). The grid dimensions are computed as:
+    \begin{equation}
+    \text{grid}_x = \left\lceil \frac{W}{16} \right\rceil, \quad \text{grid}_y = \left\lceil \frac{H}{16} \right\rceil
+    \end{equation}
+    Each thread maps to a single output pixel $(x, y)$ and returns early if $x \ge W$ or $y \ge H$.
+    \item \textbf{Memory Access Pattern:} Each thread iterates over the full $5 \times 5$ window and reads every neighboring input pixel and filter coefficient \textbf{directly from global memory}. Out-of-bounds pixels are handled with zero-padding.
+    \item \textbf{Timing Methodology:} Host-to-device transfer (\texttt{H2D}), kernel execution (\texttt{Kernel}), and device-to-host transfer (\texttt{D2H}) are timed independently using \texttt{cudaEvent\_t} after a warm-up launch to exclude one-time driver initialization overhead.
+    \item \textbf{Deficiencies to Address in Future Optimizations:} Because neighboring threads have heavily overlapping $5 \times 5$ windows, adjacent threads redundantly fetch the same pixels from high-latency global memory (up to $25\times$ per pixel). In addition, the small read-only filter is repeatedly read from global memory. These bottlenecks motivate the \textbf{shared memory tiling + constant memory} optimization planned for the final report.
+\end{itemize}
+
+\subsection*{b.2. Optimization 1}
+\textit{N/A --- Scheduled for the Final Report (Week 13/14).}
+
+\subsection*{b.3. Optimization 2}
+\textit{N/A --- Scheduled for the Final Report (Week 13/14).}
+
+\section*{c. Experimental Results}
+
+\subsection*{c.1. Hardware and Software Environment}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+\textbf{Component} & \textbf{Specification} \\
+\midrule
+CPU & Intel Core i7 (Skylake, 6th Gen) \\
+GPU & NVIDIA GeForce RTX 3050 Laptop GPU \\
+Compute Capability & 8.6 (Ampere) \\
+Streaming Multiprocessors (SMs) & 16 \\
+Max Threads per SM & 1,536 \\
+Max Resident Threads (Device) & 24,576 ($16 \times 1,536$) \\
+Total Global Memory & 4.00 GB \\
+Shared Memory per Block & 48 KB \\
+Operating System & Windows [10/11] 64-bit \\
+CUDA Toolkit / IDE & [Insert CUDA version] / Microsoft Visual Studio (\texttt{nvcc}, \texttt{x64\textbackslash Debug}) \\
+\bottomrule
+\end{tabular}
+\caption{Hardware and software specifications used in the experiments.}
+\end{table}
+
+\subsection*{c.2. Datasets Used in Experiments}
+To isolate algorithmic and memory-transfer performance from disk I/O bottlenecks, \textbf{deterministic synthetic grayscale images} (single-channel 32-bit \texttt{float}, 4 bytes/pixel, values in $[0.0, 255.0]$) were generated directly in memory by \texttt{generateSyntheticImage()} using a combination of periodic sine/cosine waves and a checkerboard pattern. All tests used a normalized $5 \times 5$ Gaussian filter ($\sigma = 1.5$) across 16 square resolutions scaling from $256 \times 256$ up to $20480 \times 20480$ (near the 4.00~GB VRAM limit of the RTX 3050 Laptop GPU):
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Category} & \textbf{Resolution} & \textbf{Total Pixels} & \textbf{Size per Buffer (In+Out VRAM)} \\
+\midrule
+Small \& classic & $256 \times 256$ & 65,536 & $\sim$0.25 MB ($\sim$0.50 MB) \\
+Small \& classic & $512 \times 512$ & 262,144 & $\sim$1.00 MB ($\sim$2.00 MB) \\
+Small \& classic & $768 \times 768$ & 589,824 & $\sim$2.25 MB ($\sim$4.50 MB) \\
+Small \& classic & $1024 \times 1024$ & 1,048,576 & $\sim$4.00 MB ($\sim$8.00 MB) \\
+Small \& classic & $1536 \times 1536$ & 2,359,296 & $\sim$9.00 MB ($\sim$18.00 MB) \\
+Small \& classic & $2048 \times 2048$ & 4,194,304 & $\sim$16.00 MB ($\sim$32.00 MB) \\
+Small \& classic & $3072 \times 3072$ & 9,437,184 & $\sim$36.00 MB ($\sim$72.00 MB) \\
+Small \& classic & $4096 \times 4096$ & 16,777,216 & $\sim$64.00 MB ($\sim$128.00 MB) \\
+Small \& classic & $6144 \times 6144$ & 37,748,736 & $\sim$144.00 MB ($\sim$288.00 MB) \\
+\midrule
+Large \& ultra-high & $8192 \times 8192$ & 67,108,864 & $\sim$256.00 MB ($\sim$512.00 MB) \\
+Large \& ultra-high & $10240 \times 10240$ & 104,857,600 & $\sim$400.00 MB ($\sim$800.00 MB) \\
+Large \& ultra-high & $12288 \times 12288$ & 150,994,944 & $\sim$576.00 MB ($\sim$1.15 GB) \\
+Large \& ultra-high & $14336 \times 14336$ & 205,520,896 & $\sim$784.00 MB ($\sim$1.57 GB) \\
+Large \& ultra-high & $16384 \times 16384$ & 268,435,456 & $\sim$1.00 GB ($\sim$2.00 GB) \\
+Large \& ultra-high & $18432 \times 18432$ & 339,738,624 & $\sim$1.27 GB ($\sim$2.53 GB) \\
+Large \& ultra-high & $20480 \times 20480$ & 419,430,400 & $\sim$1.56 GB ($\sim$3.13 GB) \\
+\bottomrule
+\end{tabular}
+\caption{Synthetic image resolutions used for benchmarking (16 sizes total).}
+\end{table}
+
+\noindent\textit{No external dataset download link is required; the image generator is included in the submitted \texttt{main.cu} source code.}
+
+\subsection*{c.3. Scalability Results and Graph (CPU vs.\ GPU Na\"{\i}ve)}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+\textbf{Resolution} & \textbf{Pixels} & \textbf{CPU (ms)} & \textbf{H2D (ms)} & \textbf{Kernel (ms)} & \textbf{D2H (ms)} & \textbf{GPU Total (ms)} & \textbf{Transfer (\%)} & \textbf{Speedup (K)} & \textbf{Speedup (E2E)} & \textbf{Max Err} \\
+\midrule
+$256 \times 256$ & 65,536 & 4.781 & 0.050 & 0.321 & 0.104 & 0.475 & 32.36\% & 14.89$\times$ & 10.07$\times$ & 0.000000 \\
+$512 \times 512$ & 262,144 & 18.245 & 0.147 & 1.023 & 0.362 & 1.533 & 33.25\% & 17.83$\times$ & 11.90$\times$ & 0.000000 \\
+$768 \times 768$ & 589,824 & 42.776 & 0.310 & 2.020 & 0.509 & 2.839 & 28.87\% & 21.18$\times$ & 15.07$\times$ & 0.000000 \\
+$1024 \times 1024$ & 1,048,576 & 72.029 & 0.415 & 3.584 & 0.803 & 4.802 & 25.37\% & 20.10$\times$ & 15.00$\times$ & 0.000000 \\
+$1536 \times 1536$ & 2,359,296 & 158.506 & 0.908 & 7.935 & 1.034 & 9.876 & 19.66\% & 19.98$\times$ & 16.05$\times$ & 0.000000 \\
+$2048 \times 2048$ & 4,194,304 & 286.783 & 1.599 & 14.114 & 1.945 & 17.658 & 20.07\% & 20.32$\times$ & 16.24$\times$ & 0.000000 \\
+$3072 \times 3072$ & 9,437,184 & 638.381 & 3.302 & 31.529 & 3.807 & 38.637 & 18.40\% & 20.25$\times$ & 16.52$\times$ & 0.000000 \\
+$4096 \times 4096$ & 16,777,216 & 1164.637 & 5.797 & 55.978 & 6.196 & 67.970 & 17.64\% & 20.81$\times$ & 17.13$\times$ & 0.000000 \\
+$6144 \times 6144$ & 37,748,736 & 2609.863 & 15.710 & 105.801 & 14.596 & 136.108 & 22.27\% & 24.67$\times$ & 19.18$\times$ & 0.000000 \\
+$8192 \times 8192$ & 67,108,864 & 4646.339 & 23.213 & 170.228 & 23.781 & 217.222 & 21.63\% & 27.29$\times$ & 21.39$\times$ & 0.000000 \\
+$10240 \times 10240$ & 104,857,600 & 7398.738 & 45.150 & 265.967 & 40.874 & 351.991 & 24.44\% & 27.82$\times$ & 21.02$\times$ & 0.000000 \\
+$12288 \times 12288$ & 150,994,944 & 10768.783 & 59.175 & 382.822 & 63.107 & 505.105 & 24.21\% & 28.13$\times$ & 21.32$\times$ & 0.000000 \\
+$14336 \times 14336$ & 205,520,896 & 14630.075 & 84.078 & 521.102 & 79.241 & 684.421 & 23.86\% & 28.08$\times$ & 21.38$\times$ & 0.000000 \\
+$16384 \times 16384$ & 268,435,456 & 19132.482 & 103.616 & 685.649 & 139.327 & 928.592 & 26.16\% & 27.90$\times$ & 20.60$\times$ & 0.000000 \\
+$18432 \times 18432$ & 339,738,624 & 24237.981 & 129.381 & 867.809 & 191.605 & 1188.795 & 27.00\% & 27.93$\times$ & 20.39$\times$ & 0.000000 \\
+$20480 \times 20480$ & 419,430,400 & 29924.206 & 157.183 & 1071.354 & 148.157 & 1376.694 & 22.18\% & 27.93$\times$ & 21.74$\times$ & 0.000000 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Measured execution times, transfer overhead, speedups, and verification errors for CPU baseline vs.\ GPU na\"{\i}ve implementation across all 16 tested resolutions.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{scalability_naive.png}
+\caption{Scalability comparison of the single-threaded CPU baseline and the na\"{\i}ve CUDA implementation across image resolutions (log scale).}
+\label{fig:scalability}
+\end{figure}
+
+All 16 tested resolutions achieved a maximum absolute error of \texttt{0.000000} relative to the CPU baseline, confirming numerical correctness across the entire scale range.
+
+\subsection*{c.4. Results Analysis}
+
+\subsubsection*{c.4.1. Fraction of End-to-End Runtime Dedicated to Data Transfer}
+The fraction of end-to-end GPU runtime spent on PCIe data transfers is computed as:
+\begin{equation}
+f_{\text{transfer}} = \frac{T_{\text{H2D}} + T_{\text{D2H}}}{T_{\text{H2D}} + T_{\text{Kernel}} + T_{\text{D2H}}} \times 100\%
+\end{equation}
+Across all 16 resolutions tested with the na\"{\i}ve CUDA implementation, data transfers account for \textbf{17.64\% to 33.25\%} of total end-to-end runtime:
+\begin{itemize}
+    \item \textbf{Small resolutions ($256 \times 256$ -- $1024 \times 1024$):} $25.37\%$ to $33.25\%$ (peaking at $33.25\%$ for $512 \times 512$, where $0.509\text{ ms}$ of $1.533\text{ ms}$ is spent on transfers). Fixed PCIe launch/transfer latency dominates at small sizes.
+    \item \textbf{Medium resolutions ($1536 \times 1536$ -- $4096 \times 4096$):} $17.64\%$ to $20.07\%$ (reaching a minimum of $17.64\%$ at $4096 \times 4096$, with $11.993\text{ ms}$ out of $67.970\text{ ms}$).
+    \item \textbf{Large \& ultra-high resolutions ($6144 \times 6144$ -- $20480 \times 20480$):} $21.63\%$ to $27.00\%$ (at $20480 \times 20480$, $305.340\text{ ms}$ of $1376.694\text{ ms}$, or $22.18\%$, is spent copying data across PCIe).
+\end{itemize}
+Because the $5 \times 5$ convolution performs relatively few arithmetic operations per byte transferred, PCIe bandwidth remains a substantial portion of end-to-end runtime even at very large image sizes.
+
+\subsubsection*{c.4.2. Theoretical Acceleration vs.\ Achieved Performance}
+For the largest evaluated dataset ($20480 \times 20480$):
+\begin{itemize}
+    \item \textbf{Logical threads launched:} $N_{\text{threads}} = 20480 \times 20480 = 419,430,400$ (one thread per output pixel).
+    \item \textbf{Effective resident thread contexts (RTX 3050 Laptop GPU):}
+    \begin{equation}
+    N_{\text{hw}} = 16\text{ SMs} \times 1,536\text{ threads/SM} = 24,576\text{ concurrent resident threads}
+    \end{equation}
+    \item The GPU therefore schedules the $419.4$ million threads across approximately $\lceil 419,430,400 / 24,576 \rceil = 17,067$ waves of resident threads.
+    \item Under an ideal model ignoring memory latency, synchronization, and PCIe transfers, the theoretical upper-bound acceleration would scale with the GPU's concurrent hardware execution capacity relative to the single-threaded CPU core.
+    \item \textbf{Achieved speedup across the large-resolution plateau ($12288 \times 12288$ -- $20480 \times 20480$):} kernel-only speedup stabilizes around \textbf{27.90$\times$--28.13$\times$} (reaching \textbf{27.93$\times$} at $20480 \times 20480$), while end-to-end speedup reaches \textbf{21.74$\times$} at $20480 \times 20480$.
+\end{itemize}
+The implementation falls short of peak theoretical acceleration due to:
+\begin{enumerate}
+    \item \textbf{Memory-bound na\"{\i}ve kernel:} Each thread redundantly fetches all 25 neighboring pixels and 25 filter weights directly from high-latency global memory, causing speedup to plateau around $\sim$28$\times$ once the GPU's SMs are fully saturated.
+    \item \textbf{Host--device transfer overhead:} PCIe transfers (\texttt{H2D} + \texttt{D2H}) consume $22.18\%$ ($305.340\text{ ms}$) of end-to-end runtime at $20480 \times 20480$.
+    \item \textbf{Build configuration:} Benchmarks were collected using the \texttt{x64\textbackslash Debug} build configuration.
+\end{enumerate}
+In the next phase (\textbf{Optimization 1}), we will use NVIDIA Nsight profiling insights to reduce redundant global memory traffic via \textbf{shared memory tiling} and place the filter weights in \textbf{constant memory}.
+
+\subsubsection*{c.4.3. Fastest CUDA Implementation}
+\textit{N/A --- Only the na\"{\i}ve CUDA implementation is evaluated in the Intermediate Report.}
+
+\subsubsection*{c.4.4. Slowest CUDA Implementation}
+\textit{N/A --- Only the na\"{\i}ve CUDA implementation is evaluated in the Intermediate Report.}
+
+\end{document}
