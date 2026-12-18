@@ -20,14 +20,12 @@
         }                                                                      \
     } while (0)
 
-// Kernel dimensions (odd number: e.g., 3x3, 5x5, 7x7)
+// Kernel dimensions
 #define FILTER_RADIUS 2
-#define FILTER_SIZE   (2 * FILTER_RADIUS + 1) // 5x5 Gaussian-like filter
+#define FILTER_SIZE   (2 * FILTER_RADIUS + 1) // 5x5 Gaussian filter
 #define BLOCK_SIZE    16
 
-// ---------------------------------------------------------------------------
-// Utility: Create a normalized 5x5 Gaussian Blur filter
-// ---------------------------------------------------------------------------
+// Create a 5x5 Gaussian filter
 void initGaussianFilter(float* filter, int radius, float sigma) {
     int size = 2 * radius + 1;
     float sum = 0.0f;
@@ -43,9 +41,7 @@ void initGaussianFilter(float* filter, int radius, float sigma) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Utility: Generate a deterministic synthetic grayscale image (0.0f - 255.0f)
-// ---------------------------------------------------------------------------
+// Generate a deterministic synthetic grayscale image (0.0f - 255.0f)
 void generateSyntheticImage(float* img, int width, int height) {
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
@@ -57,9 +53,8 @@ void generateSyntheticImage(float* img, int width, int height) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// 1. CPU Baseline: Single-threaded 2D Convolution (Zero-padding boundary)
-// ---------------------------------------------------------------------------
+
+// 1. CPU with single-threaded 2D Convolution
 void conv2D_CPU(const float* input, float* output, const float* filter,
     int width, int height, int radius) {
     int fSize = 2 * radius + 1;
@@ -82,9 +77,8 @@ void conv2D_CPU(const float* input, float* output, const float* filter,
     }
 }
 
-// ---------------------------------------------------------------------------
-// 2. GPU Naive Implementation: Direct global memory accesses per thread
-// ---------------------------------------------------------------------------
+
+// 2. GPU Naive Implementation with direct global memory accesses per thread
 __global__ void conv2D_NaiveGPU(const float* input, float* output, const float* filter,
     int width, int height, int radius) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
@@ -109,9 +103,8 @@ __global__ void conv2D_NaiveGPU(const float* input, float* output, const float* 
     output[y * width + x] = sum;
 }
 
-// ---------------------------------------------------------------------------
-// Correctness Check: Maximum absolute error between CPU and GPU results
-// ---------------------------------------------------------------------------
+
+// Maximum absolute error between CPU and GPU results
 float verifyResult(const float* cpuOut, const float* gpuOut, int size) {
     float maxErr = 0.0f;
     for (int i = 0; i < size; i++) {
@@ -121,9 +114,8 @@ float verifyResult(const float* cpuOut, const float* gpuOut, int size) {
     return maxErr;
 }
 
-// ---------------------------------------------------------------------------
+
 // Hardware Info Printer
-// ---------------------------------------------------------------------------
 void printDeviceInfo() {
     int deviceId = 0;
     cudaDeviceProp prop;
@@ -141,9 +133,6 @@ void printDeviceInfo() {
     printf("============================================================\n\n");
 }
 
-// ---------------------------------------------------------------------------
-// Main Benchmark Runner
-// ---------------------------------------------------------------------------
 int main() {
     printDeviceInfo();
 
@@ -177,7 +166,6 @@ int main() {
     CUDA_CHECK(cudaMalloc((void**)&d_filter, filterBytes));
     CUDA_CHECK(cudaMemcpy(d_filter, h_filter, filterBytes, cudaMemcpyHostToDevice));
 
-    // Open results.csv for writing
     FILE* csvFile = fopen("results.csv", "w");
     if (!csvFile) {
         fprintf(stderr, "Failed to create results.csv\n");
@@ -207,13 +195,13 @@ int main() {
 
         generateSyntheticImage(h_input, width, height);
 
-        // ---- CPU Baseline ----
+        // CPU
         auto tStartCPU = std::chrono::high_resolution_clock::now();
         conv2D_CPU(h_input, h_cpuOut, h_filter, width, height, FILTER_RADIUS);
         auto tEndCPU = std::chrono::high_resolution_clock::now();
         double cpuMs = std::chrono::duration<double, std::milli>(tEndCPU - tStartCPU).count();
 
-        // ---- Allocate GPU memory ----
+        // GPU memory
         float* d_input = nullptr, * d_output = nullptr;
         CUDA_CHECK(cudaMalloc((void**)&d_input, imgBytes));
         CUDA_CHECK(cudaMalloc((void**)&d_output, imgBytes));
@@ -229,7 +217,7 @@ int main() {
         dim3 block(BLOCK_SIZE, BLOCK_SIZE);
         dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 
-        // Warm-up run
+        // Warm up run
         CUDA_CHECK(cudaMemcpy(d_input, h_input, imgBytes, cudaMemcpyHostToDevice));
         conv2D_NaiveGPU << <grid, block >> > (d_input, d_output, d_filter, width, height, FILTER_RADIUS);
         CUDA_CHECK(cudaDeviceSynchronize());
